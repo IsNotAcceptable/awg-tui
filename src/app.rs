@@ -769,6 +769,8 @@ impl App {
 
     /// Copies the backup over the config; restarts the tunnel if it was up.
     fn restore(&self, bak: &Path, path: &Path, restart: bool) -> Result<()> {
+        let text = self.awg.read_file(bak)?;
+        crate::validate::check(&text).map_err(|e| anyhow!("backup isnot a valid config: {e}"))?;
         self.awg.install_file(bak, path)?;
         if restart {
             self.awg.quick_down(path)?;

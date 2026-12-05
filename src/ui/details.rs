@@ -17,6 +17,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             &app.config_text,
             false,
         ),
+        View::Log if !app.install_log.is_empty() => {
+            text(frame, area, " Install log ", &app.install_log.join("\n"), true)
+        }
         View::Log => text(frame, area, " Kernel log ", &app.log_text, true),
         View::Info => info(frame, area, app),
     }

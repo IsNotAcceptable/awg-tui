@@ -8,6 +8,7 @@ mod fmt;
 mod jobs;
 mod killswitch;
 mod kmod;
+mod validate;
 mod setup;
 mod ui;
 
