@@ -86,11 +86,14 @@ pub fn plan(distro: Distro) -> Option<Vec<Step>> {
 /// run steps one by one
 pub fn run(awg: &Awg, steps: &[Step], log: &mut Vec<String>) -> Result<()> {
     for s in steps {
-        log.push(format!("» {}", s.desc));
-        let out = awg.sudo_run(s.bin, s.args)?;
-        let lines: Vec<&str> = out.lines().collect();
-        let tail = lines.len().saturating_sub(3);
-        log.extend(lines[tail..].iter().map(|l| l.to_string()));
+        log.push(format!("» {} ({} {})", s.desc, s.bin, s.args.join(" ")));
+        match awg.sudo_run(s.bin, s.args) {
+            Ok(out) => log.extend(out.lines().map(str::to_string)),
+            Err(e) => {
+                log.push(format!("x {e:#}"));
+                return Err(e);
+            }
+        }
     }
     Ok(())
 }

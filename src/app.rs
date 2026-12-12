@@ -12,7 +12,7 @@ use crate::args::Options;
 use crate::awg::{Awg, InterfaceInfo};
 use crate::jobs::{self, trace::Trace, Msg, Probe};
 use crate::setup::{self, Distro};
-use crate::{config, killswitch, kmod};
+use crate::{config, killswitch, kmod, validate};
 
 const SCAN_COUNT: usize = 24;
 const HISTORY: usize = 90;
@@ -528,6 +528,9 @@ impl App {
             ));
         }
         let dest = self.opts.config_dir.join(format!("{stem}.conf"));
+        if let Err(e) = self.awg.read_file(&src).and_then(|t| validate::check(&t)) {
+            return self.set_error(format!("import rejected: {e:#}"));
+        }
         match self.awg.install_file(&src, &dest) {
             Ok(()) => self.set_info(format!("imported {stem}")),
             Err(e) => self.set_error(format!("{e:#}")),
