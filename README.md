@@ -27,6 +27,9 @@ Run it as `sudo awg-tui`, or as a user with passwordless `sudo -n` for the tools
 - `-m`, `--multi`: do not bring other tunnels down when starting one
 - `-a`, `--auto-rescan`: rescan endpoints automatically when a handshake goes stale
 
+## Release archive
+The release archive already contains `vendor/`. Keep it next to the binary: the installer builds AmneziaWG from it. 
+
 ## Installation
 Clone repository with its submodules. They contain the AmneziaWG tools and kernel module sources:
 ```bash
@@ -59,7 +62,7 @@ Automatic installation is supported on:
 | Distribution | Status |
 |---|---|
 | Debian | Tested on Debian 13 |
-| Fedora | Not tested yet |
+| Fedora | Tested on Fedora 45 |
 | Arch  | Manual only: `yay -S amneziawg-dkms amneziawg-tools` (AUR) |
 | NixOS | Manual only: enable the module in your configuration |
 | Other | Manual only |
