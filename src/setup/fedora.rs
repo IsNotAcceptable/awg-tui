@@ -3,7 +3,7 @@
 use std::fs;
 use super::{step, vendored, Step};
 
-pub fn plan() -> Vec<Step> {
+pub fn plan() -> Option<Vec<Step>> {
     let mut prereq = Vec::new();
     if is_rhel() {
         // DKMS is not in base RHEL repositories

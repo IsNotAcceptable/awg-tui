@@ -65,8 +65,8 @@ pub enum Event {
 
 pub fn plan(distro: Distro) -> Option<Vec<Step>> {
     match distro {
-        Distro::Debian => Some(debian::plan()),
-        Distro::Fedora => Some(fedora::plan()),
+        Distro::Debian => debian::plan(),
+        Distro::Fedora => fedora::plan(),
         Distro::Nixos | Distro::Arch | Distro::Other => None,
     }
 }

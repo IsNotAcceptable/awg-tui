@@ -3,7 +3,7 @@
 use std::process::Command;
 use super::{step, vendored, Step};
 
-pub fn plan() -> Vec<Step> {
+pub fn plan() -> Option<Vec<Step>> {
     // Headers for the running kernel are installed only when missing.
     let running_headers = format!("linux-headers-{}", super::kernel_release());
     let arch_headers = format!("linux-headers-{}", deb_arch());
