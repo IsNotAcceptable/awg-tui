@@ -121,6 +121,8 @@ pub struct App {
     pub killswitch: Option<String>,
     pub distro: Distro,
     pub install_log: Vec<String>,
+    /// Events from running installer thread
+    install_rx: Option<mpsc::Receiver<setup::Event>>,
     pub should_quit: bool,
     /// Set by the key handler; the main loop suspends the TUI and opens the editor.
     pub pending_edit: Option<PathBuf>,
@@ -155,6 +157,7 @@ impl App {
             killswitch: None,
             distro: setup::detect(),
             install_log: Vec::new(),
+            install_rx: None,
             should_quit: false,
             pending_edit: None,
             rates: HashMap::new(),
@@ -184,7 +187,6 @@ impl App {
         });
     }
 
-    // ----------------------------------------------------------------
     /// 'g': only selected tunnel and its endpoint may send traffic
     pub fn toggle_killswitch(&mut self) {
         let Some(live) = self.selected_tunnel().and_then(|t| t.live.clone()) else {
@@ -222,7 +224,6 @@ impl App {
         Ok(())
     }
 
-    // ----------------------------------------------------------------
     /// Offers to install when its missing
     pub fn check_install(&mut self) {
         if self.kmod_loaded || self.distro == Distro::Nixos {
@@ -241,18 +242,16 @@ impl App {
             return;
         };
         self.install_log.clear();
-        match setup::run(&self.awg, &steps, &mut self.install_log) {
-            Ok(()) => match kmod::load(&self.awg) {
-                Ok(()) => self.set_info("amneziawg module installed and loaded"),
-                Err(e) => self.set_error(format!("installed, but modprobe failed: {e:#}")),
-            },
-            Err(e) => self.set_error(format!("install failed: {e:#}")),
-        }
         self.view = View::Log;
-        self.refresh();
+        self.set_info("installing...");
+        let (tx, rx) = mpsc::channel();
+        self.install_rx = Some(rx);
+        let awg = self.awg.clone();
+        std::thread::spawn(move || {
+            let res = setup::run(&awg, &steps, &tx).map_err(|e| format!("{e:#}"));
+            let _ = tx.send(setup::Event::Done(res));
+        });
     }
-
-    // ---------------------------------------------------------------- refresh
 
     /// Re-reads config files and live interface state.
     pub fn refresh(&mut self) {
@@ -418,7 +417,6 @@ impl App {
         };
     }
 
-    // ------------------------------------------------------------- navigation
 
     pub fn next(&mut self) {
         if !self.tunnels.is_empty() {
@@ -445,8 +443,6 @@ impl App {
             self.load_log();
         }
     }
-
-    // ----------------------------------------------------------------- tunnels
 
     /// Brings the selected tunnel up or down via `awg-quick`.
     pub fn toggle(&mut self) {
@@ -564,8 +560,6 @@ impl App {
         self.refresh();
     }
 
-    // ------------------------------------------------------------------- jobs
-
     pub fn drain_jobs(&mut self) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
@@ -592,6 +586,27 @@ impl App {
                 }
             }
         }
+    }
+
+    pub fn drain_install(&mut self) {
+        let Some(rx) = &self.install_rx else { return };
+        let mut finished = None;
+        while let Ok(ev) = rx.try_recv() {
+            match ev {
+                setup::Event::Line(l) => self.install_log.push(l),
+                setup::Event::Done(r) => finished = Some(r),
+            }
+        }
+        let Some(res) = finished else { return };
+        self.install_rx = None;
+        match res {
+            Err(e) => self.set_error(format!("install failed: {e}")),
+            Ok(()) => match kmod::load(&self.awg) {
+                Ok(()) => self.set_info("amneziawg module installed and loaded"),
+                Err(e) => self.set_error(format!("installed, but modprobe failed: {e:#}")),
+            },
+        }
+        self.refresh();
     }
 
     pub fn check_trace(&mut self) {
