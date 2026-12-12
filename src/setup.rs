@@ -7,6 +7,7 @@ use crate::awg::Awg;
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
 use std::process::Command;
+use std::sync::mpsc::Sender;
 
 const TOOLS_SRC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/amneziawg-tools/src");
 const MODULE_SRC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/amneziawg-linux-kernel-module/src");
@@ -19,6 +20,12 @@ pub enum Distro {
     Debian,
     Fedora,
     Other,
+}
+
+/// Messages from installer thread to ui
+pub enum Event {
+    Line(String),
+    Done(Result<(), String>),
 }
 
 pub fn detect() -> Distro {
@@ -114,10 +121,14 @@ pub fn plan(distro: Distro) -> Option<Vec<Step>> {
 }
 
 /// run steps one by one
-pub fn run(awg: &Awg, steps: &[Step], log: &mut Vec<String>) -> Result<()> {
+pub fn run(awg: &Awg, steps: &[Step], tx: &Sender<Event>) -> Result<()> {
+    let say = |line: String| {
+        let _ = tx.send(Event::Line(line));  
+    };
+
     let build_user = std::env::var("SUDO_USER").ok();
     for s in steps {
-        log.push(format!("» {}", s.desc));
+        say(format!("» {}", s.desc));
         let (bin, args) = s.argv.split_first().ok_or_else(|| anyhow!("empty step"))?;
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let result = if s.root {
@@ -140,9 +151,13 @@ pub fn run(awg: &Awg, steps: &[Step], log: &mut Vec<String>) -> Result<()> {
         };
 
         match result {
-            Ok(out) => log.extend(out.lines().map(str::to_string)),
+            Ok(out) => {
+                for l in out.lines() {
+                    say(l.to_string());
+                }
+            }
             Err(e) => {
-                log.push(format!("x {e:#}"));
+                say(format!("x {e:#}"));
                 return Err(e);
             }
         }

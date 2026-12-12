@@ -53,6 +53,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             event::handle(app)?;
         }
         app.drain_jobs();
+        app.drain_install();
 
         if let Some(path) = app.pending_edit.take() {
             editor::edit(app, &path);
