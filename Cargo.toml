@@ -1,6 +1,6 @@
 [package]
 name = "awg-tui"
-version = "0.1.8-alpha"
+version = "0.1.8-2"
 edition = "2021"
 description = "Terminal UI for AmneziaWG (kernel module)"
 license = "GPL-3.0-or-later"
