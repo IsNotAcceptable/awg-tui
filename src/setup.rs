@@ -1,9 +1,16 @@
 //! First run installer for the AWG kernel module and tools
 //! Detects distro and runs matching steps
+//!
+//! Debian : builds the vendored tools and DKMS module from git submodule.
 
 use crate::awg::Awg;
-use anyhow::Result;
+use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
+use std::process::Command;
+
+const TOOLS_SRC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/amneziawg-tools/src");
+const MODULE_SRC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/amneziawg-linux-kernel-module/src");
+const MODULE_VER: &str = "1.0.0"; /// version of the vendored module. Version in its dkms.conf
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Distro {
@@ -40,54 +47,76 @@ pub fn detect() -> Distro {
     }
 }
 
-/// One privileged command with a desc shown to user
+/// One install step
 pub struct Step {
-    pub desc: &'static str,
-    pub bin: &'static str,
-    pub args: &'static [&'static str],
+    pub desc: String,
+    pub root: bool,
+    pub argv: Vec<String>,
+}
+
+fn step(desc: &str, root: bool, argv: &[&str]) -> Step {
+    Step {
+        desc: desc.to_string(),
+        argv: argv.iter().map(|s| s.to_string()).collect(),
+        root,
+    }
+}
+
+fn kernel_release() -> String {
+    fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// For distro, `none` -> manually install
 pub fn plan(distro: Distro) -> Option<Vec<Step>> {
     match distro {
-        Distro::Debian => Some(vec![Step {
-            desc: "install build depends",
-            bin: "apt-get",
-            // TODO: verify exact package list against upstream README
-            args: &[
-                "install",
-                "-y",
-                "git",
-                "make",
-                "gcc",
-                "dkms",
-                "linux-headers-generic",
-            ],
-        }]),
+        Distro::Debian => {
+            let headers = format!("linux-headers={}", kernel_release());
+            let dkms_dir = format!("DKMSDIR=/usr/src/amneziawg-{MODULE_VER}");
+            Some(vec![
+                step("install build depends", true, &["apt-get", "install", "-y", "git", "make", "gcc", "dkms", headers.as_str()]),
+                step("build awg tools", false, &["make", "-C", TOOLS_SRC]),
+                step("install awg tools", true, &["make", "-C", TOOLS_SRC, "install"]),
+                step("install module into DKMS", true, &["make", "-C", MODULE_SRC, "dkms-install", dkms_dir.as_str()]),
+                step("register module with DKMS", true, &["dkms", "add", "-m", "amneziawg", "-v", MODULE_VER]),
+                step("build module", true, &["dkms", "build", "-m", "amneziawg", "-v", MODULE_VER]),
+                step("install module", true, &["dkms", "install", "-m", "amneziawg", "-v", MODULE_VER]),
+                step("refresh index", true, &["depmod", "-a"]),
+            ])
+        },
 
-        Distro::Fedora => Some(vec![Step {
-            desc: "install build depends",
-            bin: "dnf",
-            args: &[
-                "install",
-                "-y",
-                "git",
-                "make",
-                "gcc",
-                "dkms",
-                "kernel-devel",
-            ],
-        }]),
-
-        Distro::Nixos | Distro::Arch | Distro::Other => None,
+        Distro::Nixos | Distro::Arch | Distro::Fedora | Distro::Other => None
     }
 }
 
 /// run steps one by one
 pub fn run(awg: &Awg, steps: &[Step], log: &mut Vec<String>) -> Result<()> {
+    let build_user = std::env::var("SUDO_USER").ok();
     for s in steps {
-        log.push(format!("» {} ({} {})", s.desc, s.bin, s.args.join(" ")));
-        match awg.sudo_run(s.bin, s.args) {
+        log.push(format!("» {}", s.desc));
+        let (bin, args) = s.argv.split_first().ok_or_else(|| anyhow!("empty step"))?;
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let result = if s.root {
+            awg.sudo_run(bin, &args)
+        } else {
+            let mut cmd = match &build_user {
+                Some(u) => {
+                    let mut c = Command::new("sudo");
+                    c.args(["-u", u.as_str(), bin.as_str()]);
+                    c
+                }
+                None => Command::new(bin),
+            };
+
+            let out = cmd.args(&args).output().with_context(|| format!("cannot run {bin}"))?;
+            if !out.status.success() {
+                bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+            }
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+
+        match result {
             Ok(out) => log.extend(out.lines().map(str::to_string)),
             Err(e) => {
                 log.push(format!("x {e:#}"));
