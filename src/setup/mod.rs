@@ -2,6 +2,7 @@
 
 mod debian;
 mod fedora;
+mod vendored;
 
 use std::fs;
 use std::process::Command;
@@ -43,6 +44,11 @@ pub struct Step {
     pub root: bool,
 }
 
+///running kernl release, e.g. 6.12...+deb12...
+fn kernel_release() -> String {
+    fs::read_to_string("/proc/sys/kernel/osrelease").map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
 fn step(desc: &str, root: bool, argv: &[&str]) -> Step {
     Step {
         desc: desc.to_string(),
@@ -59,8 +65,8 @@ pub enum Event {
 
 pub fn plan(distro: Distro) -> Option<Vec<Step>> {
     match distro {
-        Distro::Debian => Some(debian::plan()),
-        Distro::Fedora => Some(fedora::plan()),
+        Distro::Debian => debian::plan(),
+        Distro::Fedora => fedora::plan(),
         Distro::Nixos | Distro::Arch | Distro::Other => None,
     }
 }

@@ -33,6 +33,8 @@ jobs:
           DIR="awg-tui-${VERSION}-${{ matrix.arch }}"
           mkdir "$DIR"
           cp target/release/awg-tui README.md LICENSE "$DIR"/
+          cp -r vendor "$DIR"/
+          find "$DIR/vendor" -name .git -prune -exec rm -rf {} +
           tar -czf "$DIR.tar.gz" "$DIR"
           sha256sum "$DIR.tar.gz" > "$DIR.tar.gz.sha256"
 
