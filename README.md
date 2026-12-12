@@ -28,113 +28,116 @@ Run it as `sudo awg-tui`, or as a user with passwordless `sudo -n` for the tools
 - `-a`, `--auto-rescan`: rescan endpoints automatically when a handshake goes stale
 
 ## Installation
-awg-tui needs three things on the system: the AmneziaWG kernel module, the awg and awg-quick tools, and a few helper programs. The program checks for them at startup and can offer to install the module, but automatic installation is only planned for Debian. Everything else is manual.
-
-## Requirements
-
-- Linux with root access (via `sudo`)
-- AmneziaWG kernel module (`amneziawg`)
-- AmneziaWG tools `awg` and `awg-quick`
-- Helper programs: `kmod`, `nftables`, `curl`, `iputils`
-- Rust toolchain to build
-
-## Manual installation 
-Tools for awg:
+Clone repository with its submodules. They contain the AmneziaWG tools and kernel module sources:
 ```bash
-git clone https://github.com/amnezia-vpn/amneziawg-tools
-cd amneziawg-tools/src
-make
-sudo make install
-```
-Dependencies: a C compiler and libc. Check with `which awg awg-quick`.
-
-kernel module from [amneziawg-linux-kernel-module](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module), or from your distribution's packages (see the sections below). Install kernel headers for the running kernel first, since the module is built against them. Check with:
-```bash
-modinfo amneziawg
-sudo modprobe amneziawg && lsmod | grep amnezia
+git clone --recurse-submodules https://github.com/IsNotAcceptable/awg-tui.git
+cd awg-tui
 ```
 
-Build awg-tui as a normal user, not with sudo:
+Then build as a normal user:
 ```bash
 cargo build --release
 ```
-Run:
+
+Run with root:
 ```bash
 sudo ./target/release/awg-tui
 ```
 
-Tunnel configs live in /etc/amnezia/amneziawg/.
+### Auto-installation
+On first start, awg-tui checks for kernel module. If its missing, program asks whether to install it. On confirmation it:
 
-If the module is missing at startup, awg-tui offers to install it. See the Debian section for what that step does.
+- installs build dependencies with the system package manager;
+- builds and installs the AmneziaWG tools (`awg`, `awg-quick`) from the `vendor/amneziawg-tools` submodule;
+- installs the kernel module sources from `vendor/amneziawg-linux-kernel-module` into DKMS and builds the module for the running kernel;
+- refreshes the module index and loads the module.
 
-### Debian-based
+The output of each step appears in the Log tab while it runs.
 
-```bash
-# Install packages
-sudo apt update
-sudo apt install -y curl iputils-ping nftables kmod sudo git make gcc linux-headers-$(uname -r)
-# The AmneziaWG PPA is built for Ubuntu focal, so on Debian it may not provide the package.
-apt-cache policy amneziawg
-# If Candidate is (none), build the module from source/
-sudo apt install -y gnupg software-properties-common
-sudo mkdir -p /etc/apt/keyrings
-gpg --no-default-keyring --keyring /tmp/amnezia.kbx --keyserver keyserver.ubuntu.com --recv-keys 57290828
-gpg --no-default-keyring --keyring /tmp/amnezia.kbx --export | sudo tee /etc/apt/keyrings/amnezia.gpg >/dev/null
-rm -f /tmp/amnezia.kbx /tmp/amnezia.kbx~
-echo "deb [signed-by=/etc/apt/keyrings/amnezia.gpg] https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu focal main" | sudo tee /etc/apt/sources.list.d/amneziawg.list
-sudo apt update
-sudo apt install -y amneziawg
-```
+Automatic installation is supported on:
 
-After follow manual with installation tools
+| Distribution | Status |
+|---|---|
+| Debian | Tested on Debian 13 |
+| Fedora | Not tested yet |
+| Arch  | Manual only: `yay -S amneziawg-dkms amneziawg-tools` (AUR) |
+| NixOS | Manual only: enable the module in your configuration |
+| Other | Manual only |
 
-The module must match the running kernel. Build it with DKMS from the upstream [amneziawg-linux-kernel-module](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module) repository, then verify with `sudo modinfo amneziawg`. Automatic module build is not implemented yet, so the install step in awg-tui only installs the dependencies above.
+### Manual installation 
+If automatic installation is not supported on your system, or you prefer to do it yourself:
 
-If Secure Boot is on, the DKMS module must be signed with a key the system trusts, or `modprobe` will refuse to load it.
+1. Helper programs (awg-tui calls them through `PATH`):
 
-If your tunnel config has a `DNS` line, `awg-quick` runs `resolvconf` to apply it. On Debian 13 it is not installed by default, and without it `awg-quick up` rolls the interface back. Either install a resolver integration:
+   - `modprobe` - loading the kernel module
+   - `nft` - kill switch
+   - `curl` - public IP check
+   - `ping` - latency
+   - `journalctl` - kernel log
 
-```bash
-sudo apt install -y resolvconf    # or openresolv
-```
+2. AmneziaWG tools (`awg`, `awg-quick`):
 
-or remove the `DNS` line from the config.
+   ```bash
+   cd vendor/amneziawg-tools/src
+   make
+   sudo make install
+   ```
 
-### Fedora / RHEL
+3. Kernel module. The module must match the running kernel. Install kernel headers, then build it with DKMS:
 
-Not yet verified. Build the module from source with `kernel-devel` for the running kernel.
+   ```bash
+   cd vendor/amneziawg-linux-kernel-module/src
+   sudo make dkms-install DKMSDIR=/usr/src/amneziawg-1.0.0
+   sudo dkms add -m amneziawg -v 1.0.0
+   sudo dkms build -m amneziawg -v 1.0.0
+   sudo dkms install -m amneziawg -v 1.0.0
+   sudo depmod -a
+   ```
 
-### Arch Linux
+   Verify:
 
-Not yet verified. The AUR has `amneziawg-dkms` and `amneziawg-tools`; install them with an AUR helper.
+   ```bash
+   modinfo amneziawg | grep version
+   sudo modprobe amneziawg && lsmod | grep amnezia
+   ```
+
+   If `dkms add` reports that the module already exists, skip that step.
 
 ### NixOS
 
+With Flakes:
 ```nix
-# flake.nix
-{
-  inputs.awg-tui.url = "github:isnotacceptable/awg-tui";
-  inputs.awg-tui.inputs.nixpkgs.follows = "nixpkgs";
+inputs.awg-tui.url = "github:isnotacceptable/awg-tui";
 
-  outputs = { nixpkgs, awg-tui, ... }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        awg-tui.nixosModules.default
-        { programs.awg-tui.enable = true; }
-      ];
-    };
+outputs = { nixpkgs, awg-tui, ... }: {
+  nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+    modules = [
+      awg-tui.nixosModules.default
+      { programs.awg-tui.enable = true; }
+    ];
   };
-}
+};
+
 ```
 
-Options: `programs.awg-tui.{enable,package,toolsPackage,configDir,kernelModule.enable,kernelModule.package}`.
+Options: `programs.awg-tui.{enable,package,toolsPackage,configDir,kernelModule.enable,kernelModule.package}`
 
-Try without installing: `sudo nix run github:isnotacceptable/awg-tui`.
+Try without flakes installing: `sudo nix run github:isnotacceptable/awg-tui`
 
-## Troubleshooting
+### Notes
 
-- **`failed to execute awg`** - the tools are not installed or not in `PATH`. See manual with tools.
-- **`modprobe: Module amneziawg not found`** - the module is not built for the running kernel. See manual with mod kernel.
-- **`cannot start editor`** - `$EDITOR` is unset or points to a program that `sudo` cannot find. Run with `sudo -E` or pass the full path, for example `sudo EDITOR="$(which nvim)" ./target/release/awg-tui`.
-- **`awg-quick up` rolls back after `resolvconf: command not found`** - see the DNS note in the Debian section.
-- **Kill switch cut off your SSH session** - turn it off from a local console, or run it only when traffic goes through the tunnel. If awg-tui exits while the kill switch is on, remove the rule manually with `sudo nft delete table inet awg_tui_ks`.
+- **Secure Boot.** The DKMS module must be signed with a key the system trusts, or `modprobe` refuses to load it.
+- **DNS.** If your tunnel config has a `DNS` line, `awg-quick` runs `resolvconf` to apply it. Without `resolvconf` (or `openresolv`), `awg-quick up` rolls the interface back. Either install one, or remove the `DNS` line from the config.
+- **Editor.** `e` uses `$EDITOR`. Under `sudo`, the variable is often lost; use `sudo -E` or pass the editor explicitly, for example `sudo EDITOR="$(which nvim)" ./target/release/awg-tui`.
+
+## Third-party components and license
+
+This project is licensed under GPL-3.0-only (see [LICENSE](LICENSE)).
+
+`vendor/` contains unmodified upstream sources, included as git submodules:
+
+- [amneziawg-tools](https://github.com/amnezia-vpn/amneziawg-tools): userspace tools;
+- [amneziawg-linux-kernel-module](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module): kernel module, licensed under GPL-2.0 (see its `COPYING`).
+
+The submodules are separate programs, not linked into awg-tui. Each keeps its own license.
+
