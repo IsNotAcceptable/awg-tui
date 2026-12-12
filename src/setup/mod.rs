@@ -2,6 +2,7 @@
 
 mod debian;
 mod fedora;
+mod vendored;
 
 use std::fs;
 use std::process::Command;
@@ -41,6 +42,11 @@ pub struct Step {
     pub desc: String,
     pub argv: Vec<String>,
     pub root: bool,
+}
+
+///running kernl release, e.g. 6.12...+deb12...
+fn kernel_release() -> String {
+    fs::read_to_string("/proc/sys/kernel/osrelease").map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
 fn step(desc: &str, root: bool, argv: &[&str]) -> Step {
