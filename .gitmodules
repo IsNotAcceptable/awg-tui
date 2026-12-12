@@ -1,0 +1,6 @@
+[submodule "vendor/amneziawg-tools"]
+	path = vendor/amneziawg-tools
+	url = https://github.com/amnezia-vpn/amneziawg-tools
+[submodule "vendor/amneziawg-linux-kernel-module"]
+	path = vendor/amneziawg-linux-kernel-module
+	url = https://github.com/amnezia-vpn/amneziawg-linux-kernel-module
