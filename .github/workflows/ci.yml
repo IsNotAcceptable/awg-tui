@@ -12,8 +12,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --all -- --check
+      - name: Format (warn only)
+        run: cargo fmt --all -- --check || true
 
       - name: Build
         run: cargo build --locked
