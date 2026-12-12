@@ -68,14 +68,37 @@ fn kernel_release() -> String {
         .unwrap_or_default()
 }
 
+fn deb_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch" => "arm64",
+        _ => "amd64",
+    }
+}
+
+fn dpkg_installed(pkg: &str) -> bool {
+    Command::new("dpkg").args(["-s", pkg]).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
 /// For distro, `none` -> manually install
 pub fn plan(distro: Distro) -> Option<Vec<Step>> {
     match distro {
         Distro::Debian => {
-            let headers = format!("linux-headers={}", kernel_release());
+            let headers = format!("linux-headers-{}", deb_arch());
             let dkms_dir = format!("DKMSDIR=/usr/src/amneziawg-{MODULE_VER}");
+            let mut deps = vec!["git", "make", "gcc", "dkms"];
+            let kernel_headers = format!("linux-headers-{}", kernel_release());
+            if !dpkg_installed(&kernel_headers) {
+                deps.push(headers.as_str());
+            }
+            let mut apt_args = vec!["apt-get", "install", "-y"];
+            apt_args.extend(deps);
+
             Some(vec![
-                step("install build depends", true, &["apt-get", "install", "-y", "git", "make", "gcc", "dkms", headers.as_str()]),
+                Step {
+                    desc: "install build depends".into(),
+                    argv: apt_args.iter().map(|s| s.to_string()).collect(),
+                    root: true,
+                },
                 step("build awg tools", false, &["make", "-C", TOOLS_SRC]),
                 step("install awg tools", true, &["make", "-C", TOOLS_SRC, "install"]),
                 step("install module into DKMS", true, &["make", "-C", MODULE_SRC, "dkms-install", dkms_dir.as_str()]),
